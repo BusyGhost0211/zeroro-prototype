@@ -79,7 +79,7 @@ def restock_box(cafe_name: str, boxes: int = 1):
     conn.commit()
     conn.close()
 
-# 4. Gemini Vision 영수증 분석 함수 (503 에러 대비 예비 모델 포함)
+# 4. Gemini Vision 영수증 분석 함수
 def analyze_receipt_image(image: Image.Image) -> ReceiptResult:
     client = genai.Client()
     prompt = """
@@ -91,9 +91,10 @@ def analyze_receipt_image(image: Image.Image) -> ReceiptResult:
     2. 몬드 약쿠가 '박스' 단위로 팔렸다면 1박스 = 10개로 계산해 sold_units에 넣으세요.
     3. 쌍화차 등 찻집 자체 메뉴는 is_yakgwa를 False로 표시하세요.
     """
-    models_to_try = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    # 최신 모델명으로 변경
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash"]
     last_error = None
-
+    
     for model_name in models_to_try:
         try:
             response = client.models.generate_content(
