@@ -79,7 +79,7 @@ def restock_box(cafe_name: str, boxes: int = 1):
     conn.commit()
     conn.close()
 
-# 4. Gemini Vision 영수증 분석 함수
+# 4. Gemini Vision 영수증 분석 함수 (모델 자동 탐색 및 에러 상세 표시)
 def analyze_receipt_image(image: Image.Image) -> ReceiptResult:
     client = genai.Client()
     prompt = """
@@ -91,10 +91,20 @@ def analyze_receipt_image(image: Image.Image) -> ReceiptResult:
     2. 몬드 약쿠가 '박스' 단위로 팔렸다면 1박스 = 10개로 계산해 sold_units에 넣으세요.
     3. 쌍화차 등 찻집 자체 메뉴는 is_yakgwa를 False로 표시하세요.
     """
-    # 최신 모델명으로 변경
-    models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash"]
-    last_error = None
-    
+    # 1순위: 현재 계정에서 작동 확인된 모델
+    models_to_try = ["gemini-3.5-flash-lite"]
+
+    # 예비용: 현재 API 키에서 실제 지원하는 flash 모델 목록 자동 추가
+    try:
+        for m in client.models.list():
+            name = getattr(m, "name", "")
+            if "flash" in name.lower() and "tts" not in name.lower() and "image" not in name.lower():
+                if name not in models_to_try and name.replace("models/", "") not in models_to_try:
+                    models_to_try.append(name)
+    except Exception:
+        pass
+
+    errors = []
     for model_name in models_to_try:
         try:
             response = client.models.generate_content(
@@ -108,10 +118,10 @@ def analyze_receipt_image(image: Image.Image) -> ReceiptResult:
             )
             return ReceiptResult.model_validate_json(response.text)
         except Exception as e:
-            last_error = e
+            errors.append(f"[{model_name}] {e}")
             continue
 
-    raise RuntimeError(f"AI 분석 중 일시적 오류가 발생했습니다: {last_error}")
+    raise RuntimeError("AI 분석 실패 상세:\n" + "\n".join(errors))
 
 # ================= 화면 UI 구성 =================
 st.title("🥮 제로로(ZERORO) B2B 재고·발주 관제")
