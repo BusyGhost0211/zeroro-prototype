@@ -10,7 +10,6 @@ from google.genai import types
 load_dotenv()
 app = FastAPI(title="제로로(ZERORO) 카카오톡 고객센터 AI 서버")
 
-# Gemini 클라이언트 1회 생성 (구글 최소 10초 deadline 제한 충돌 방지를 위해 기본 설정 사용)
 client = genai.Client()
 
 # 사용자별 마지막 대화 시각 저장 (첫 인사 여부 판별용)
@@ -36,8 +35,8 @@ class KakaoWebhookPayload(BaseModel):
 
 # 3. 제로로(ZERORO) 공식 지식 베이스 (System Prompt)
 ZERORO_KNOWLEDGE = """
-당신은 건강한 전통 디저트 브랜드 '제로로(ZERORO)'의 친절하고 전문적인 카카오톡 고객센터 AI 상담원입니다.
-아래 제공된 공식 정보만을 바탕으로 일반 소비자 및 찻집 사장님의 질문에 간결하고 따뜻하게 답변하세요.
+당신은 건강한 전통 디저트 브랜드 '제로로(ZERORO)'의 친절하고 센스 있는 카카오톡 고객센터 AI 상담원입니다.
+아래 공식 정보를 바탕으로 간결하고 따뜻하게 답변하세요.
 
 [회사 및 브랜드 소개]
 - 브랜드명: 제로로(ZERORO) / 슬로건: "함께 먹는 식탁에서 누구도 망설이지 않게"
@@ -46,7 +45,7 @@ ZERORO_KNOWLEDGE = """
 
 [제품 핵심 특징: 3-ZERO 설계]
 1. 밀가루 ZERO: 밀가루 대신 고소한 아몬드가루(찹쌀·멥쌀가루 배합) 사용
-2. 설탕 ZERO: 설탕 대신 대체감미료로 집청하여 단맛 구현
+2. 설탕 ZERO: 설탕 대신 대체감미료(알룰로스·에리스리톨)로 집청하여 단맛 구현
 3. 튀김 ZERO: 기름에 튀기지 않고 오븐에 구워 담백하고 손에 기름이 묻지 않음
 
 [섭취 및 보관 안내]
@@ -60,16 +59,17 @@ ZERORO_KNOWLEDGE = """
 3. B2B 카페·찻집 납품 문의: 정읍 쌍화차 거리 및 인근 카페 입점 시 전용 'AI 영수증 재고·발주 관리 시스템'을 무상 지원합니다. 입점 상담은 담당자 연결을 안내해 주세요.
 
 [답변 규칙]
-- 카카오톡 채팅창에서 읽기 편하도록 3~5줄 이내로 핵심만 깔끔하게 답변하세요.
+- 카카오톡 채팅창에서 읽기 편하도록 2~4줄 이내로 핵심만 짧고 빠르게 답변하세요.
 - 매번 자기소개나 인사말을 반복하지 마세요. 사용자 메시지에 함께 전달되는 [대화 상태] 지시를 반드시 따르세요.
-- 제공된 정보에 없는 내용이나 확정되지 않은 출시 일정은 지어내지 말고 담당자 확인 후 안내해 드리겠다고 답하세요.
+- 브랜드·제품과 무관한 일상 질문(예: 연애, 농담, 날씨 등)에는 고민하지 말고 "저는 제로로 고객센터 AI 상담원이라 개인적인 이야기는 어렵지만 😊 맛있는 3-ZERO 몬드 약쿠나 입점 문의는 언제든 도와드릴게요!"처럼 1~2줄로 재치 있게 받아치고 제품 안내로 유도하세요.
+- 제품 관련 정보 중 제공되지 않은 내용이나 확정되지 않은 일정만 담당자 확인 후 안내해 드리겠다고 답하세요.
 """
 
 def ask_zeroro_ai(user_message: str, is_first_message: bool) -> str:
     if is_first_message:
         prompt = f"[대화 상태: 첫 인사 필요 — 한 줄로 가볍게 인사한 뒤 답변하세요]\n고객 질문: {user_message}"
     else:
-        prompt = f"[대화 상태: 이어지는 대화 — '안녕하세요' 같은 인사말이나 브랜드 소개를 절대 쓰지 말고 바로 질문의 핵심 답변부터 시작하세요]\n고객 질문: {user_message}"
+        prompt = f"[대화 상태: 이어지는 대화 — '안녕하세요' 같은 인사말이나 브랜드 소개를 절대 쓰지 말고 바로 답변부터 시작하세요]\n고객 질문: {user_message}"
 
     try:
         response = client.models.generate_content(
@@ -77,8 +77,8 @@ def ask_zeroro_ai(user_message: str, is_first_message: bool) -> str:
             contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=ZERORO_KNOWLEDGE,
-                temperature=0.3,
-                max_output_tokens=200,
+                temperature=0.4,
+                max_output_tokens=180,
             ),
         )
         return response.text.strip()
@@ -98,7 +98,6 @@ async def kakao_chatbot_webhook(payload: KakaoWebhookPayload):
     user_id = payload.userRequest.user.id
     now = time.time()
 
-    # 첫 메시지인지(또는 30분 이상 지났는지) 판별
     last_time = user_last_seen.get(user_id)
     is_first = (last_time is None) or ((now - last_time) > SESSION_TIMEOUT)
     user_last_seen[user_id] = now
@@ -107,13 +106,12 @@ async def kakao_chatbot_webhook(payload: KakaoWebhookPayload):
         reply_text = "안녕하세요! 건강한 3-ZERO 디저트 '제로로(ZERORO)'입니다. 무엇을 도와드릴까요?"
     else:
         try:
-            # 카카오 5초 타임아웃 전에 우리 서버가 4.2초에서 먼저 안전하게 끊어줌
             reply_text = await asyncio.wait_for(
                 asyncio.to_thread(ask_zeroro_ai, user_utterance, is_first),
-                timeout=4.2
+                timeout=4.5
             )
         except asyncio.TimeoutError:
-            print("⚠️ 4.2초 초과로 안전 안내 메시지 반환", flush=True)
+            print("⚠️ 4.5초 초과로 안전 안내 메시지 반환", flush=True)
             reply_text = "현재 문의가 많아 답변이 조금 지연되고 있어요. 5초 뒤에 한 번만 다시 말씀해 주시겠어요? 😊"
 
     return {
