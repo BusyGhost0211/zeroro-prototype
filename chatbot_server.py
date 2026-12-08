@@ -61,36 +61,32 @@ ZERORO_KNOWLEDGE = """
 - 제공된 정보에 없는 내용이나 확정되지 않은 출시 일정은 지어내지 말고 담당자 확인 후 안내해 드리겠다고 답하세요.
 """
 
-# 파일 상단(load_dotenv() 바로 아래)에 클라이언트를 1회만 생성
-client = genai.Client()
+# 파일 상단 client 생성 부분 수정 (3.8초 타임아웃 적용)
+client = genai.Client(
+    http_options=types.HttpOptions(timeout=3800)
+)
 
 def ask_zeroro_ai(user_message: str, is_first_message: bool) -> str:
-    models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash"]
-    last_error = ""
-
     if is_first_message:
         prompt = f"[대화 상태: 첫 인사 필요 — 한 줄로 가볍게 인사한 뒤 답변하세요]\n고객 질문: {user_message}"
     else:
         prompt = f"[대화 상태: 이어지는 대화 — 인사말이나 브랜드 소개를 절대 쓰지 말고 바로 핵심 답변만 하세요]\n고객 질문: {user_message}"
 
-    for model_name in models_to_try:
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=ZERORO_KNOWLEDGE,
-                    temperature=0.3,
-                    max_output_tokens=250,
-                ),
-            )
-            return response.text.strip()
-        except Exception as e:
-            last_error = str(e)
-            print(f"❌ Gemini 에러 ({model_name}): {last_error}", flush=True)
-            continue
-
-    return f"죄송합니다. 잠시 후 다시 말씀해 주세요! (원인: {last_error[:80]})"
+    try:
+        # 5초 제한이 있는 카톡에서는 가장 빠른 단일 모델 1회만 호출하는 것이 안전함
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=ZERORO_KNOWLEDGE,
+                temperature=0.3,
+                max_output_tokens=200,
+            ),
+        )
+        return response.text.strip()
+    except Exception as e:
+        print(f"❌ Gemini 지연/오류: {e}", flush=True)
+        return "잠시 상담 연결이 지연되고 있어요. 5초 뒤에 한 번만 다시 말씀해 주시겠어요? 😊"
 
 # 4. 서버 상태 확인용 경로
 @app.get("/")
