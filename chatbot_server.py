@@ -1,4 +1,5 @@
 import time
+import asyncio
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -9,7 +10,10 @@ from google.genai import types
 load_dotenv()
 app = FastAPI(title="제로로(ZERORO) 카카오톡 고객센터 AI 서버")
 
-# 사용자별 마지막 대화 시각 저장 (메모리)
+# Gemini 클라이언트 1회 생성 (구글 최소 10초 deadline 제한 충돌 방지를 위해 기본 설정 사용)
+client = genai.Client()
+
+# 사용자별 마지막 대화 시각 저장 (첫 인사 여부 판별용)
 user_last_seen: dict[str, float] = {}
 SESSION_TIMEOUT = 1800  # 30분(1800초) 동안 대화가 없으면 새 대화로 간주해 다시 인사
 
@@ -61,19 +65,13 @@ ZERORO_KNOWLEDGE = """
 - 제공된 정보에 없는 내용이나 확정되지 않은 출시 일정은 지어내지 말고 담당자 확인 후 안내해 드리겠다고 답하세요.
 """
 
-# 파일 상단 client 생성 부분 수정 (3.8초 타임아웃 적용)
-client = genai.Client(
-    http_options=types.HttpOptions(timeout=3800)
-)
-
 def ask_zeroro_ai(user_message: str, is_first_message: bool) -> str:
     if is_first_message:
         prompt = f"[대화 상태: 첫 인사 필요 — 한 줄로 가볍게 인사한 뒤 답변하세요]\n고객 질문: {user_message}"
     else:
-        prompt = f"[대화 상태: 이어지는 대화 — 인사말이나 브랜드 소개를 절대 쓰지 말고 바로 핵심 답변만 하세요]\n고객 질문: {user_message}"
+        prompt = f"[대화 상태: 이어지는 대화 — '안녕하세요' 같은 인사말이나 브랜드 소개를 절대 쓰지 말고 바로 질문의 핵심 답변부터 시작하세요]\n고객 질문: {user_message}"
 
     try:
-        # 5초 제한이 있는 카톡에서는 가장 빠른 단일 모델 1회만 호출하는 것이 안전함
         response = client.models.generate_content(
             model="gemini-3.5-flash-lite",
             contents=prompt,
@@ -85,8 +83,8 @@ def ask_zeroro_ai(user_message: str, is_first_message: bool) -> str:
         )
         return response.text.strip()
     except Exception as e:
-        print(f"❌ Gemini 지연/오류: {e}", flush=True)
-        return "잠시 상담 연결이 지연되고 있어요. 5초 뒤에 한 번만 다시 말씀해 주시겠어요? 😊"
+        print(f"❌ Gemini 오류: {e}", flush=True)
+        return "죄송합니다. 잠시 후 다시 말씀해 주세요! 😊"
 
 # 4. 서버 상태 확인용 경로
 @app.get("/")
@@ -108,7 +106,15 @@ async def kakao_chatbot_webhook(payload: KakaoWebhookPayload):
     if not user_utterance:
         reply_text = "안녕하세요! 건강한 3-ZERO 디저트 '제로로(ZERORO)'입니다. 무엇을 도와드릴까요?"
     else:
-        reply_text = ask_zeroro_ai(user_utterance, is_first_message=is_first)
+        try:
+            # 카카오 5초 타임아웃 전에 우리 서버가 4.2초에서 먼저 안전하게 끊어줌
+            reply_text = await asyncio.wait_for(
+                asyncio.to_thread(ask_zeroro_ai, user_utterance, is_first),
+                timeout=4.2
+            )
+        except asyncio.TimeoutError:
+            print("⚠️ 4.2초 초과로 안전 안내 메시지 반환", flush=True)
+            reply_text = "현재 문의가 많아 답변이 조금 지연되고 있어요. 5초 뒤에 한 번만 다시 말씀해 주시겠어요? 😊"
 
     return {
         "version": "2.0",
