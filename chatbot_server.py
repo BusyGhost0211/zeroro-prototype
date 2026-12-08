@@ -65,7 +65,8 @@ ZERORO_KNOWLEDGE = """
 client = genai.Client()
 
 def ask_zeroro_ai(user_message: str, is_first_message: bool) -> str:
-    models_to_try = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash"]
+    last_error = ""
 
     if is_first_message:
         prompt = f"[대화 상태: 첫 인사 필요 — 한 줄로 가볍게 인사한 뒤 답변하세요]\n고객 질문: {user_message}"
@@ -81,14 +82,15 @@ def ask_zeroro_ai(user_message: str, is_first_message: bool) -> str:
                     system_instruction=ZERORO_KNOWLEDGE,
                     temperature=0.3,
                     max_output_tokens=250,
-                    thinking_config=types.ThinkingConfig(thinking_budget=0),
                 ),
             )
             return response.text.strip()
-        except Exception:
+        except Exception as e:
+            last_error = str(e)
+            print(f"❌ Gemini 에러 ({model_name}): {last_error}", flush=True)
             continue
 
-    return "죄송합니다. 잠시 후 다시 말씀해 주세요!"
+    return f"죄송합니다. 잠시 후 다시 말씀해 주세요! (원인: {last_error[:80]})"
 
 # 4. 서버 상태 확인용 경로
 @app.get("/")
